@@ -107,6 +107,8 @@ VMX file inside it.
 - If `ovftool` fails, the partial `.ova` or import folder is removed. Exports
   continue with the remaining VMs.
 - Missing/stale VM entries and library folders in Workstation's inventory are
-  skipped; missing VMs are reported with a warning.
+  skipped; missing VMs are reported with a warning. A non-interactive
+  `-all` / `-All` export still attempts the available VMs but exits non-zero
+  if any registered VMX file is missing.
 - The script exits with a non-zero status if any selected VM was skipped or
   failed to export, so scheduled jobs can detect it.
