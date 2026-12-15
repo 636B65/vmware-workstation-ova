@@ -146,6 +146,7 @@ foreach ($line in Get-Content -LiteralPath $InventoryFile -Encoding UTF8) {
 
 $vms = @()
 $seenPaths = @{}
+$missing = 0
 foreach ($entry in $configs.Keys) {
     $vmx = $configs[$entry]
     # Library folders are also vmlist entries; only VMX paths are VMs.
@@ -155,6 +156,7 @@ foreach ($entry in $configs.Keys) {
     $seenPaths[$vmx] = $true
     if (-not (Test-Path -LiteralPath $vmx -PathType Leaf)) {
         Write-Warning "Inventory VMX is missing, skipping: $vmx"
+        $missing++
         continue
     }
     $displayName = $displayNames[$entry]
@@ -234,6 +236,9 @@ foreach ($item in $exports) {
     }
 }
 
+if (($All -or $Vm -eq "all") -and $missing -gt 0) {
+    throw "Incomplete inventory export: $($exports.Count - $failed) VM(s) exported, $failed failed, $skipped skipped, $missing missing from disk."
+}
 if ($skipped -gt 0 -or $failed -gt 0) {
     throw "$($exports.Count - $failed) VM(s) exported, $failed failed, $skipped skipped."
 }

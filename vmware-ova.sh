@@ -170,6 +170,7 @@ done < <(sed -nE 's/^[[:space:]]*vmlist([0-9]+)\.([A-Za-z]+)[[:space:]]*=[[:spac
 
 declare -a vm_paths=() vm_names=() vm_locked=()
 declare -A seen_paths=()
+missing=0
 for entry in "${inventory_order[@]}"; do
   vmx="${inventory_config[$entry]}"
   # Library folders are also vmlist entries; only VMX paths are VMs.
@@ -178,6 +179,7 @@ for entry in "${inventory_order[@]}"; do
   seen_paths[$vmx]=1
   if [[ ! -f "$vmx" ]]; then
     warn "inventory VMX is missing, skipping: $vmx"
+    missing=$((missing + 1))
     continue
   fi
   display_name="${inventory_name[$entry]:-}"
@@ -244,6 +246,9 @@ for i in "${!export_indexes[@]}"; do
   fi
 done
 
+if [[ "${vm_selection,,}" == all ]] && ((missing > 0)); then
+  fail "Incomplete inventory export: $((${#export_indexes[@]} - failed)) VM(s) exported, $failed failed, $skipped skipped, $missing missing from disk."
+fi
 if ((skipped > 0 || failed > 0)); then
   fail "$((${#export_indexes[@]} - failed)) VM(s) exported, $failed failed, $skipped skipped."
 fi
