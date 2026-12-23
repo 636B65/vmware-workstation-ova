@@ -61,9 +61,11 @@ safe_file_name() {
 
 # Parse "all" or comma-separated VM numbers into the global "selected" array.
 parse_selection() {
-  local selection="${1//[[:space:]]/}" value index existing duplicate
+  local selection="$1" value index existing duplicate
   local -a requested=()
   selected=()
+  # Spaces around numbers are fine, but "1 3" must not become 13.
+  selection="$(sed -E 's/[[:space:]]*,[[:space:]]*/,/g; s/^[[:space:]]+//; s/[[:space:]]+$//' <<< "$selection")"
   if [[ "${selection,,}" == "all" ]]; then
     selected=("${!vm_paths[@]}")
     return 0

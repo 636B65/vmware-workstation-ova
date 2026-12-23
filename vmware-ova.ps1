@@ -44,12 +44,30 @@ function Find-OvfTool {
     throw "Cannot find ovftool. Install VMware OVF Tool or set the OVFTOOL environment variable to its path."
 }
 
-# Workstation config files encode special characters as |XX (hex).
-function ConvertFrom-VMwareValue([string]$Value) {
-    return [regex]::Replace($Value, '\|([0-9A-Fa-f]{2})', {
-        param($match)
-        [string][char][Convert]::ToInt32($match.Groups[1].Value, 16)
-    })
+# Workstation config files name their encoding in an .encoding line, such as
+# "windows-1252" on a Western Windows. Returns that encoding, or UTF-8.
+function Get-VMwareEncoding([byte[]]$Bytes) {
+    $text = [Text.Encoding]::GetEncoding("iso-8859-1").GetString($Bytes)
+    if ($text -match '(?m)^\s*\.encoding\s*=\s*"([^"]+)"') {
+        try {
+            return [Text.Encoding]::GetEncoding($Matches[1])
+        } catch {
+            Write-Warning "Unknown inventory encoding '$($Matches[1])'; reading it as UTF-8."
+        }
+    }
+    return [Text.Encoding]::UTF8
+}
+
+# They write special characters as one |XX (hex) per byte.
+function ConvertFrom-VMwareValue([string]$Value, [Text.Encoding]$Encoding) {
+    $decoded = ""
+    $position = 0
+    foreach ($match in [regex]::Matches($Value, '(\|[0-9A-Fa-f]{2})+')) {
+        $bytes = [byte[]]@($match.Value.Substring(1) -split '\|' | ForEach-Object { [Convert]::ToByte($_, 16) })
+        $decoded += $Value.Substring($position, $match.Index - $position) + $Encoding.GetString($bytes)
+        $position = $match.Index + $match.Length
+    }
+    return $decoded + $Value.Substring($position)
 }
 
 # Make a VM display name safe to use as a file or folder name.
@@ -68,7 +86,8 @@ function ConvertTo-SafeFileName([string]$Name) {
 # Parse "all" or comma-separated VM numbers into zero-based indexes.
 # Returns $null when the selection is invalid.
 function Get-Selection([string]$Selection, [int]$Count) {
-    $Selection = ($Selection -replace '\s', '')
+    # Spaces around numbers are fine, but "1 3" must not become 13.
+    $Selection = ($Selection -replace '\s*,\s*', ',').Trim()
     if ($Selection -eq "all") {
         return , @(0..($Count - 1))
     }
@@ -133,9 +152,11 @@ if (-not (Test-Path -LiteralPath $InventoryFile -PathType Leaf)) {
 # Read vmlistN.config and vmlistN.DisplayName entries from the inventory.
 $configs = [ordered]@{}
 $displayNames = @{}
-foreach ($line in Get-Content -LiteralPath $InventoryFile -Encoding UTF8) {
+$inventoryBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $InventoryFile).ProviderPath)
+$inventoryEncoding = Get-VMwareEncoding $inventoryBytes
+foreach ($line in $inventoryEncoding.GetString($inventoryBytes).TrimStart([char]0xFEFF) -split '\r?\n') {
     if ($line -match '^\s*vmlist(\d+)\.(config|DisplayName)\s*=\s*"([^"]*)"') {
-        $value = ConvertFrom-VMwareValue $Matches[3]
+        $value = ConvertFrom-VMwareValue $Matches[3] $inventoryEncoding
         if ($Matches[2] -eq "config") {
             $configs[$Matches[1]] = $value
         } else {

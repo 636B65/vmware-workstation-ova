@@ -44,10 +44,35 @@ check_export() {
   "${entry[@]}" -export -all -path "$tmp/$shell-complete"
   [[ -f "$tmp/$shell-complete/available.ova" && -f "$tmp/$shell-complete/missing.ova" ]]
   rm -- "$tmp/missing.vmx"
+
+  # |C3|85 is one UTF-8 character; "1 , 2" are two VMs and "1 2" is not number 12.
+  touch "$tmp/two.vmx"
+  printf 'vmlist0.config = "%s/available.vmx"\nvmlist0.DisplayName = "|C3|85ngstr\303\266m"\nvmlist1.config = "%s/two.vmx"\n' "$tmp" "$tmp" > "$VMWARE_INVENTORY"
+  "${entry[@]}" -export -vm " 1 , 2 " -path "$tmp/$shell-utf8"
+  [[ -f "$tmp/$shell-utf8/Ångström.ova" && -f "$tmp/$shell-utf8/two.ova" ]] || { ls "$tmp/$shell-utf8" >&2; return 1; }
+  local i
+  for i in {0..11}; do
+    touch "$tmp/x$i.vmx"
+    printf 'vmlist%s.config = "%s/x%s.vmx"\n' "$i" "$tmp" "$i"
+  done > "$VMWARE_INVENTORY"
+  if "${entry[@]}" -export -vm "1 2" -path "$tmp/$shell-space" > "$tmp/log" 2>&1; then
+    echo "$shell exported VM 12 for the selection '1 2'" >&2
+    return 1
+  fi
+}
+
+# Workstation on Windows writes the inventory in the system's ANSI code page.
+check_windows_encoding() {
+  printf '.encoding = "windows-1252"\r\nvmlist0.config = "%s/available.vmx"\r\nvmlist0.DisplayName = "|C5ngstr\366m"\r\n' "$tmp" > "$VMWARE_INVENTORY"
+  "$@" -export -all -path "$tmp/ansi"
+  [[ -f "$tmp/ansi/Ångström.ova" ]] || { ls "$tmp/ansi" >&2; return 1; }
 }
 
 case "${1:-}" in
   bash) check_export bash bash "$root/vmware-ova.sh" ;;
-  pwsh) check_export pwsh pwsh -NoLogo -NoProfile -File "$root/vmware-ova.ps1" ;;
+  pwsh)
+    check_export pwsh pwsh -NoLogo -NoProfile -File "$root/vmware-ova.ps1"
+    check_windows_encoding pwsh -NoLogo -NoProfile -File "$root/vmware-ova.ps1"
+    ;;
   *) echo "Usage: $0 bash|pwsh" >&2; exit 2 ;;
 esac
